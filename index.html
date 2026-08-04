@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Дино Раннер</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            background-color: #f7f7f7;
+            font-family: 'Arial', sans-serif;
+            overflow: hidden; /* Чтобы не было прокрутки при прыжках */
+        }
+
+        h1 {
+            color: #535353;
+            margin-bottom: 10px;
+            font-size: 24px;
+        }
+
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+
+        canvas {
+            background-color: #ffffff;
+            border-bottom: 2px solid #535353;
+            display: block;
+        }
+
+        #scoreBoard {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            font-size: 20px;
+            font-weight: bold;
+            color: #535353;
+        }
+
+        #gameOverScreen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            display: none; /* Скрыто по умолчанию */
+        }
+
+        #gameOverText {
+            font-size: 30px;
+            color: #d32f2f;
+            margin-bottom: 10px;
+        }
+
+        .btn {
+            background-color: #4CAF50;
+            border: none;
+            color: white;
+            padding: 15px 32px;
+            text-align: center;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 16px;
+            margin: 4px 2px;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: background 0.3s;
+            user-select: none;
+        }
+
+        .btn:hover {
+            background-color: #45a049;
+        }
+
+        .btn:active {
+            transform: scale(0.98);
+        }
+
+        #jumpBtn {
+            margin-top: 20px;
+            width: 200px;
+            font-size: 20px;
+            font-weight: bold;
+            letter-spacing: 1px;
+        }
+
+        #restartBtn {
+            background-color: #2196F3;
+        }
+        
+        #restartBtn:hover {
+            background-color: #1e88e5;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Dino Runner</h1>
+
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="300"></canvas>
+        <div id="scoreBoard">Очки: 0</div>
+        
+        <div id="gameOverScreen">
+            <div id="gameOverText">ИГРА ОКОНЧЕНА</div>
+            <button id="restartBtn" class="btn" onclick="resetGame()">ИГРАТЬ СНОВА</button>
+        </div>
+    </div>
+
+    <!-- Кнопка управления -->
+    <button id="jumpBtn" class="btn">ПРЫЖОК</button>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('scoreBoard');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const jumpBtn = document.getElementById('jumpBtn');
+
+        // Настройки игры
+        let gameRunning = true;
+        let score = 0;
+        let gameSpeed = 5;
+        let animationId;
+
+        // Персонаж (Дино)
+        const dino = {
+            x: 50,
+            y: 200,
+            width: 40,
+            height: 40,
+            dy: 0, // Вертикальная скорость
+            jumpStrength: 12,
+            gravity: 0.6,
+            grounded: false,
+            originalY: 200 // Уровень земли (верхняя точка дино стоящего)
+        };
+
+        // Препятствия
+        let obstacles = [];
+        let obstacleTimer = 0;
+        let obstacleInterval = 100; // Начальный интервал появления
+
+        // Функция прыжка
+        function jump() {
+            if (!gameRunning) return;
+            
+            // Прыгать можно только если персонаж на земле
+            if (dino.grounded) {
+                dino.dy = -dino.jumpStrength;
+                dino.grounded = false;
+            }
+        }
+
+        // Обработчики событий (Кнопка, Пробел, Клик)
+        jumpBtn.addEventListener('mousedown', jump);
+        jumpBtn.addEventListener('touchstart', (e) => { e.preventDefault(); jump(); }); // Для мобильных
+        
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                jump();
+            }
+        });
+
+        // Основной цикл игры
+        function update() {
+            if (!gameRunning) return;
+
+            requestAnimationFrame(update);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // --- Логика Дино ---
+            // Применяем гравитацию
+            dino.dy += dino.gravity;
+            dino.y += dino.dy;
+
+            // Проверка столкновения с землей
+            if (dino.y > dino.originalY) {
+                dino.y = dino.originalY;
+                dino.dy = 0;
+                dino.grounded = true;
+            } else {
+                dino.grounded = false;
+            }
+
+            // Рисуем Дино
+            ctx.fillStyle = '#4CAF50'; // Зеленый цвет
+            ctx.fillRect(dino.x, dino.y, dino.width, dino.height);
+            // Глаз (для красоты)
+            ctx.fillStyle = 'white';
+            ctx.fillRect(dino.x + 25, dino.y + 5, 10, 10);
+            ctx.fillStyle = 'black';
+            ctx.fillRect(dino.x + 30, dino.y + 7, 4, 4);
+
+
+            // --- Логика Препятствий ---
+            obstacleTimer++;
+            // Спавн препятствий (случайный интервал)
+            if (obstacleTimer > obstacleInterval) {
+                let height = Math.random() * (60 - 30) + 30; // Высота от 30 до 60
+                obstacles.push({
+                    x: canvas.width,
+                    y: canvas.height - height - 60, // 60 - это отступ снизу (земля) + высота дино примерно
+                    width: 30,
+                    height: height,
+                    passed: false
+                });
+                
+                // Сброс таймера и небольшое усложнение со временем
+                obstacleTimer = 0;
+                obstacleInterval = Math.random() * (120 - 60) + 60; 
+                
+                // Увеличиваем скорость игры каждые 500 очков
+                if (score > 0 && score % 500 === 0) {
+                    gameSpeed += 0.5;
+                }
+            }
+
+            // Обновление и отрисовка препятствий
+            for (let i = 0; i < obstacles.length; i++) {
+                let obs = obstacles[i];
+                obs.x -= gameSpeed;
+
+                // Рисуем препятствие (Кактус)
+                ctx.fillStyle = '#d32f2f'; // Красный цвет
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+
+                // Проверка столкновений (AABB collision)
+                if (
+                    dino.x < obs.x + obs.width &&
+                    dino.x + dino.width > obs.x &&
+                    dino.y < obs.y + obs.height &&
+                    dino.y + dino.height > obs.y
+                ) {
+                    gameOver();
+                }
+
+                // Подсчет очков
+                if (obs.x + obs.width < dino.x && !obs.passed) {
+                    score += 10;
+                    scoreElement.innerText = 'Очки: ' + score;
+                    obs.passed = true;
+                }
+
+                // Удаление ушедших за экран препятствий
+                if (obs.x + obs.width < 0) {
+                    obstacles.shift();
+                    i--;
+                }
+            }
+
+            // Рисуем линию земли
+            ctx.beginPath();
+            ctx.moveTo(0, canvas.height - 60);
+            ctx.lineTo(canvas.width, canvas.height - 60);
+            ctx.strokeStyle = '#535353';
+            ctx.stroke();
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            gameOverScreen.style.display = 'block';
+        }
+
+        function resetGame() {
+            gameRunning = true;
+            score = 0;
+            gameSpeed = 5;
+            obstacles = [];
+            obstacleTimer = 0;
+            dino.y = dino.originalY;
+            dino.dy = 0;
+            scoreElement.innerText = 'Очки: 0';
+            gameOverScreen.style.display = 'none';
+            update();
+        }
+
+        // Запуск игры
+        update();
+
+    </script>
+</body>
+</html>
